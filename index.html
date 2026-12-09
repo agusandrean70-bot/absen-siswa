@@ -704,7 +704,7 @@
         </div>
       </div>
       <div class="header-actions">
-        <button type="button" onclick="openApiConfigModal()" class="hdr-btn" title="Konfigurasi URL API Google Apps Script (Vercel)">
+        <button type="button" id="btn-api-config" onclick="openApiConfigModal()" class="hdr-btn hidden" title="Konfigurasi URL API Google Apps Script">
           <i class="fa-solid fa-plug"></i>
           <span>API Endpoint</span>
         </button>
@@ -712,8 +712,8 @@
           <i class="fa-solid fa-file-excel"></i>
           <span>Buka Database</span>
         </a>
-        <span id="env-badge" class="px-2.5 py-1 text-xs font-semibold rounded-full bg-orange-500/10 text-orange-400 border border-orange-500/20">
-          <i class="fa-solid fa-cloud-sun mr-1"></i> Mode Simulasi Lokal
+        <span id="env-badge" class="px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-500/10 text-[#00ff88] border border-emerald-500/20">
+          <i class="fa-solid fa-server mr-1"></i> Menghubungkan Server...
         </span>
         <div id="user-display" class="hidden user-chip">
           <span class="user-avatar"><i class="fa-solid fa-user"></i></span>
@@ -1384,20 +1384,23 @@
   <script>
     /**
      * =========================================================================
-     * KONFIGURASI API BRIDGE (GITHUB + VERCEL -> GOOGLE APPS SCRIPT JSON API)
-     * Isi DEFAULT_GAS_API_URL dengan URL Web App Google Apps Script Anda
-     * setelah deploy, atau atur langsung lewat tombol "API Endpoint" di UI.
+     * KONFIGURASI PERMANEN DATABASE SMAN 1 BANJAR (GITHUB + VERCEL)
+     * TEMPEL URL WEB APP (.exec) GOOGLE APPS SCRIPT ANDA DI BAWAH INI 1X SAJA:
+     * Contoh: const GAS_API_URL = "https://script.google.com/macros/s/AKfycb.../exec";
      * =========================================================================
      */
-    const DEFAULT_GAS_API_URL = "";
+    const GAS_API_URL = "";
     const API_STORAGE_KEY = "eabsensi_sman1banjar_gas_api_url";
 
     function getApiEndpointUrl() {
+      if (GAS_API_URL && GAS_API_URL.trim()) {
+        return GAS_API_URL.trim();
+      }
       try {
         const saved = localStorage.getItem(API_STORAGE_KEY);
         if (saved && saved.trim()) return saved.trim();
       } catch (e) {}
-      return (DEFAULT_GAS_API_URL || "").trim();
+      return "";
     }
 
     function isRemoteApiConfigured() {
@@ -1417,45 +1420,53 @@
 
     function saveApiEndpointUrl() {
       const url = (document.getElementById('api-endpoint-input').value || "").trim();
-      if (url && !/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/.test(url)) {
+      if (!/^https:\/\/script\.google\.com\/macros\/s\/.+\/exec/.test(url)) {
         return showToast("URL Tidak Valid", "Pastikan URL berakhiran /exec dari Google Apps Script.", "error");
       }
       try {
-        if (url) localStorage.setItem(API_STORAGE_KEY, url);
-        else localStorage.removeItem(API_STORAGE_KEY);
+        localStorage.setItem(API_STORAGE_KEY, url);
       } catch (e) {}
       closeApiConfigModal();
       updateConnectionBadge();
-      showToast("Tersimpan", url ? "Endpoint API diperbarui. Menyinkronkan data..." : "Beralih ke mode simulasi lokal.");
+      showToast("Tersimpan", "Terhubung ke database SMAN 1 Banjar!");
       loadAllSiswaList();
       loadDashboardData();
     }
 
     function resetApiEndpointUrl() {
+      try { localStorage.removeItem(API_STORAGE_KEY); } catch (e) {}
       document.getElementById('api-endpoint-input').value = "";
-      saveApiEndpointUrl();
+      updateConnectionBadge();
+      showToast("Info", "Konfigurasi browser dihapus.");
     }
 
     function updateConnectionBadge() {
       const badge = document.getElementById('env-badge');
+      const configBtn = document.getElementById('btn-api-config');
+      const hasHardcodedUrl = Boolean(GAS_API_URL && GAS_API_URL.trim());
+
+      // Sembunyikan tombol konfigurasi jika URL sudah ditanam permanen di kode
+      if (configBtn) {
+        configBtn.classList.toggle('hidden', hasHardcodedUrl);
+      }
       if (!badge) return;
+
       if (isRemoteApiConfigured()) {
         badge.className = "px-2.5 py-1 text-xs font-semibold rounded-full bg-emerald-500/10 text-[#00ff88] border border-emerald-500/20";
-        badge.innerHTML = '<i class="fa-solid fa-server mr-1"></i> Vercel &bull; API Terkoneksi';
+        badge.innerHTML = '<i class="fa-solid fa-server mr-1"></i> Database Terkoneksi';
       } else {
-        badge.className = "px-2.5 py-1 text-xs font-semibold rounded-full bg-orange-500/10 text-orange-400 border border-orange-500/20";
-        badge.innerHTML = '<i class="fa-solid fa-cloud-sun mr-1"></i> Mode Simulasi Lokal';
+        badge.className = "px-2.5 py-1 text-xs font-semibold rounded-full bg-red-500/15 text-red-400 border border-red-500/30";
+        badge.innerHTML = '<i class="fa-solid fa-triangle-exclamation mr-1"></i> Endpoint Belum Diisi';
       }
     }
 
     /**
-     * Bridge universal pengganti google.script.run untuk hosting GitHub + Vercel.
-     * Menggunakan text/plain pada POST agar bebas preflight CORS browser.
+     * Bridge komunikasi langsung ke Google Apps Script JSON API.
      */
     async function callServerApi(action, payload) {
       const endpoint = getApiEndpointUrl();
       if (!endpoint) {
-        return { status: "error", message: "Endpoint API belum dikonfigurasi." };
+        throw new Error("URL Web App (.exec) belum ditanam di GAS_API_URL pada index.html.");
       }
       const response = await fetch(endpoint, {
         method: "POST",
@@ -1563,163 +1574,163 @@
       const u = document.getElementById('username').value.trim();
       const p = document.getElementById('password').value.trim();
       if (!u || !p) return showToast("Autentikasi Gagal", "Isi Username & Password.", "error");
+      if (!isRemoteApiConfigured()) {
+        openApiConfigModal();
+        return showToast("Endpoint Kosong", "Isi GAS_API_URL di index.html terlebih dahulu.", "error");
+      }
 
       showLoader();
-      if (!isRemoteApiConfigured()) {
-        setTimeout(function() {
+      callServerApi("authenticateUser", { username: u, password: p })
+        .then(function(res) {
           hideLoader();
-          state.currentUser = { username: u, role: "BK", jenjangAkses: "ALL", kelasAkses: "ALL" };
-          applyLoggedInState();
-        }, 250);
-      } else {
-        callServerApi("authenticateUser", { username: u, password: p })
-          .then(function(res) {
-            hideLoader();
-            if (res.status === "success") {
-              state.currentUser = res.user;
-              applyLoggedInState();
-            } else {
-              showToast("Login Gagal", res.message, "error");
-            }
-          })
-          .catch(function(err) {
-            hideLoader();
-            showToast("Koneksi Gagal", err.message || "Gagal menghubungi API.", "error");
-          });
-      }
-    }
-
-    function enterAsGuest() {
-      state.currentUser = { username: "Tamu", role: "Tamu", jenjangAkses: "ALL", kelasAkses: "ALL" };
-      applyLoggedInState();
-    }
-
-    function handleLogout() { triggerGlobalSync(); }
-
-    function applyLoggedInState() {
-      document.getElementById('login-section').classList.add('hidden');
-      document.getElementById('app-workspace').classList.remove('hidden');
-      document.getElementById('user-display-name').textContent = state.currentUser.username.toUpperCase();
-      document.getElementById('user-display-role').textContent = state.currentUser.role;
-      document.getElementById('user-display').classList.remove('hidden');
-
-      const selFilterRecap = document.getElementById('filter-recap-class');
-      const selFilterMatrix = document.getElementById('matrix-class-filter');
-      selFilterRecap.innerHTML = "<option value='ALL'>Semua Kelas</option>";
-      selFilterMatrix.innerHTML = "<option value='ALL'>Semua Kelas</option>";
-
-      classesList.forEach(function(c) {
-        selFilterRecap.innerHTML += '<option value="' + c.dbValue + '">' + c.uiJenjang + ' - ' + c.uiKelas + '</option>';
-        selFilterMatrix.innerHTML += '<option value="' + c.dbValue + '">' + c.uiJenjang + ' - ' + c.uiKelas + '</option>';
-      });
-      loadAllSiswaList();
-      loadDashboardData();
-    }
-
-    function loadAllSiswaList() {
-      if (isRemoteApiConfigured()) {
-        callServerApi("getAllSiswa", {})
-          .then(function(res) {
-            if (res.status === "success") state.allSiswaList = res.data;
-          })
-          .catch(function() {});
-      } else {
-        state.allSiswaList = [
-          { idSiswa: "SIS-0001", namaSiswa: "Dewa Komang Bagus Alit Yasa", kelas: "X-1", nis: "7117", lp: "L" },
-          { idSiswa: "SIS-0002", namaSiswa: "Gede Agus Arya Wicaksana", kelas: "X-1", nis: "6983", lp: "L" },
-          { idSiswa: "SIS-0003", namaSiswa: "Gede Alfin Radhitya Suryanaya", kelas: "X-1", nis: "7052", lp: "L" }
-        ];
-      }
-    }
-
-    function switchTab(tabId) {
-      state.currentTab = tabId;
-      const tabs = ['dashboard', 'input', 'penanganan', 'recap', 'history'];
-      const navMap = {
-        dashboard: 'nav-dash',
-        input: 'nav-input',
-        penanganan: 'nav-penanganan',
-        recap: 'nav-recap',
-        history: 'nav-history'
-      };
-
-      tabs.forEach(function(t) {
-        const tabEl = document.getElementById('tab-' + t);
-        if (tabEl) tabEl.classList.toggle('hidden', t !== tabId);
-
-        const btnId = navMap[t];
-        const btnEl = document.getElementById(btnId);
-        if (btnEl) {
-          btnEl.classList.toggle('active', t === tabId);
-          btnEl.setAttribute('aria-current', t === tabId ? 'page' : 'false');
-        }
-      });
-      if (tabId === 'input') initializeInputTab();
-      else if (tabId === 'penanganan') document.getElementById('penanganan-date').value = new Date().toISOString().substring(0, 10);
-      else if (tabId === 'recap') loadRecapData();
-      else if (tabId === 'history') buildMatrixPreview();
-      if (window.matchMedia('(max-width: 1023.98px)').matches) closeSidebar();
-    }
-
-    function toggleSidebar() {
-      document.body.classList.toggle('sidebar-open');
-      const toggle = document.querySelector('.mobile-menu-toggle');
-      if (toggle) toggle.setAttribute('aria-expanded', document.body.classList.contains('sidebar-open') ? 'true' : 'false');
-    }
-
-    function closeSidebar() {
-      document.body.classList.remove('sidebar-open');
-      const toggle = document.querySelector('.mobile-menu-toggle');
-      if (toggle) toggle.setAttribute('aria-expanded', 'false');
-    }
-
-    let _lastViewportW = window.innerWidth;
-    function syncResponsiveSidebar() {
-      if (window.innerWidth !== _lastViewportW) { _lastViewportW = window.innerWidth; closeSidebar(); }
-    }
-    window.addEventListener('resize', syncResponsiveSidebar);
-    window.addEventListener('orientationchange', syncResponsiveSidebar);
-    window.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSidebar(); });
-
-    function loadDashboardData() {
-      showLoader();
-      if (!isRemoteApiConfigured()) {
-        setTimeout(function() {
-          hideLoader();
-          state.statsBreakdown = { ALL: { hadir: 80, sakit: 5, izin: 3, alpa: 2, totalEntri: 90, totalSiswa: 100 } };
-          state.rankings = {
-            ALL: {
-              topSakit: [{ nama: "Siswa A", kelas: "X-1", sakit: 5 }],
-              topIzin: [{ nama: "Siswa B", kelas: "XI-2", izin: 4 }],
-              topAlpa: [{ nama: "Siswa C", kelas: "XII-3", alpa: 6 }]
-            }
-          };
-          applyDashboardVisuals();
-        }, 250);
-      } else {
-        callServerApi("getDashboardMasterPayload", {
-          role: state.currentUser.role,
-          jenjang: state.currentUser.jenjangAkses,
-          kelas: state.currentUser.kelasAkses
+          if (res.status === "success") {
+            state.currentUser = res.user;
+            applyLoggedInState();
+          } else {
+            showToast("Login Gagal", res.message, "error");
+          }
         })
-          .then(function(res) {
-            hideLoader();
-            if (res.status === "success") {
-              state.statsBreakdown = res.stats;
-              state.rankings = res.rankings;
-              state.bkFollowups = res.followups;
-              applyDashboardVisuals();
-              renderBKFollowupHistoryTable(res.followups);
-              renderBKAlerts(res.alerts);
-            } else {
-              showToast("Gagal Memuat Dashboard", res.message, "error");
-            }
-          })
-          .catch(function(err) {
-            hideLoader();
-            showToast("Koneksi API Gagal", err.message || "Periksa URL endpoint API.", "error");
-          });
+        .catch(function(err) {
+          hideLoader();
+          showToast("Koneksi Gagal", err.message || "Gagal menghubungi API.", "error");
+        });
+    }
+    function loadAllSiswaList() {
+      if (!isRemoteApiConfigured()) return;
+      callServerApi("getAllSiswa", {})
+        .then(function(res) {
+          if (res.status === "success") state.allSiswaList = res.data;
+        })
+        .catch(function() {});
+    }
+
+    function getFilteredBKFollowups() {
+      const data = Array.isArray(state.bkFollowups) ? state.bkFollowups.slice() : [];
+      const input = document.getElementById('bk-history-search');
+      const q = ((input && input.value) || '').toLowerCase().trim();
+      data.sort(function(a, b) { return String(b.tanggal || '').localeCompare(String(a.tanggal || '')); });
+      if (!q) return data;
+      return data.filter(function(it) {
+        return [it.namaSiswa, it.kelas, it.jenisMasalah, it.status, it.resolvedBy, it.catatan]
+          .join(' ').toLowerCase().includes(q);
+      });
+    }
+
+    function renderBKFollowupHistoryTable(data) {
+      if (data) state.bkFollowups = data;
+      const list = document.getElementById('bk-followup-history-list');
+      const moreWrap = document.getElementById('bk-followup-more-wrap');
+      const all = getFilteredBKFollowups();
+      list.innerHTML = '';
+      if (all.length === 0) {
+        list.innerHTML = '<div class="text-center py-4 text-white/40 text-xs">Belum ada riwayat penanganan kesiswaan.</div>';
+        moreWrap.classList.add('hidden');
+        return;
       }
+      all.forEach(function(item) {
+        const done = item.status === 'Sudah Ditangani';
+        const id = escapeHtml(item.idPenanganan);
+        const note = (item.catatan || '').toString().trim();
+        const longNote = note.length > 90 || note.indexOf('\n') !== -1;
+        const card = document.createElement('div');
+        card.className = 'rounded-2xl bg-white/[0.03] border border-white/5 p-3 text-xs text-white/80';
+        card.innerHTML =
+          '<div class="flex items-start justify-between gap-2">' +
+            '<div class="min-w-0">' +
+              '<div class="font-bold text-white text-sm break-words">' + escapeHtml(item.namaSiswa) + '</div>' +
+              '<div class="text-white/50 mt-0.5">' + escapeHtml(item.kelas) + ' &bull; ' + escapeHtml(item.tanggal || '-') + '</div>' +
+            '</div>' +
+            '<div class="flex items-center gap-1.5 shrink-0">' +
+              '<button type="button" data-act="edit" data-id="' + id + '" class="bk-action-btn px-2.5 py-1.5 bg-yellow-500/20 text-yellow-400 rounded-lg" title="Edit Catatan" aria-label="Edit Catatan"><i class="fa-solid fa-pen pointer-events-none"></i></button>' +
+              (done ? '' : '<button type="button" data-act="done" data-id="' + id + '" class="bk-action-btn px-2.5 py-1.5 bg-emerald-500/20 text-emerald-400 rounded-lg" title="Tandai Selesai" aria-label="Tandai Selesai"><i class="fa-solid fa-check pointer-events-none"></i></button>') +
+            '</div>' +
+          '</div>' +
+          '<div class="flex flex-wrap items-center gap-1.5 mt-2">' +
+            '<span class="px-2 py-0.5 rounded text-[10px] ' + (done ? 'bg-emerald-500/20 text-emerald-400' : 'bg-yellow-500/20 text-yellow-400') + '">' + escapeHtml(item.status || '-') + '</span>' +
+            '<span class="text-red-400 break-words">' + escapeHtml(item.jenisMasalah || '-') + '</span>' +
+            '<span class="text-white/40">&bull; ' + escapeHtml(item.resolvedBy || '-') + '</span>' +
+          '</div>' +
+          '<div class="mt-2 text-white/60">' +
+            '<div class="bk-note-clamp">' + (note ? escapeHtml(note) : '-') + '</div>' +
+            (longNote ? '<button type="button" data-act="toggle" class="text-[#00ff88] text-[11px] font-bold mt-1">Selengkapnya</button>' : '') +
+          '</div>';
+        list.appendChild(card);
+      });
+
+      moreWrap.classList.add('hidden');
+    }
+
+    document.addEventListener('click', function (ev) {
+      const btn = ev.target.closest('#bk-followup-history-list [data-act]');
+      if (!btn) return;
+      const act = btn.getAttribute('data-act');
+      if (act === 'toggle') {
+        const clamp = btn.parentElement.querySelector('.bk-note-clamp');
+        const open = clamp.classList.toggle('expanded');
+        btn.textContent = open ? 'Ciutkan' : 'Selengkapnya';
+        return;
+      }
+      const id = btn.getAttribute('data-id');
+      if (act === 'edit') openEditFollowupModal(id);
+      else if (act === 'done') markFollowupDone(id);
+    });
+
+    function filterBKHistory() {
+      renderBKFollowupHistoryTable(null);
+    }
+
+    function openEditFollowupModal(id) {
+      const item = (state.bkFollowups || []).find(function(f) { return String(f.idPenanganan) === String(id); });
+      if (!item) { showToast("Gagal", "Data penanganan tidak ditemukan. Muat ulang dashboard.", "error"); return; }
+      document.getElementById('edit-followup-id').value = item.idPenanganan;
+      document.getElementById('edit-followup-nama').value = item.namaSiswa || '';
+      document.getElementById('edit-followup-catatan-text').value = item.catatan || '';
+      document.getElementById('edit-followup-modal').classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+      autoGrowEditNote();
+    }
+
+    function autoGrowEditNote() {
+      const ta = document.getElementById('edit-followup-catatan-text');
+      ta.style.height = 'auto';
+      ta.style.height = ta.scrollHeight + 2 + 'px';
+    }
+
+    function closeEditFollowupModal() {
+      document.getElementById('edit-followup-modal').classList.add('hidden');
+      document.body.style.overflow = '';
+    }
+
+    function submitEditFollowupNotes() {
+    function loadDashboardData() {
+      if (!isRemoteApiConfigured()) {
+        hideLoader();
+        showToast("Endpoint Belum Terpasang", "Isi GAS_API_URL di index.html atau klik tombol API Endpoint di atas.", "error");
+        return;
+      }
+      showLoader();
+      callServerApi("getDashboardMasterPayload", {
+        role: state.currentUser.role,
+        jenjang: state.currentUser.jenjangAkses,
+        kelas: state.currentUser.kelasAkses
+      })
+        .then(function(res) {
+          hideLoader();
+          if (res.status === "success") {
+            state.statsBreakdown = res.stats;
+            state.rankings = res.rankings;
+            state.bkFollowups = res.followups;
+            applyDashboardVisuals();
+            renderBKFollowupHistoryTable(res.followups);
+            renderBKAlerts(res.alerts);
+          } else {
+            showToast("Gagal Memuat Dashboard", res.message, "error");
+          }
+        })
+        .catch(function(err) {
+          hideLoader();
+          showToast("Koneksi API Gagal", err.message || "Periksa URL endpoint API.", "error");
+        });
     }
 
     function applyDashboardVisuals() {
@@ -1731,6 +1742,7 @@
       document.getElementById('stat-sakit').textContent = s.sakit;
       document.getElementById('stat-izin').textContent = s.izin;
       document.getElementById('stat-alpa').textContent = s.alpa;
+
       renderTop10Rankings();
     }
 
@@ -1801,6 +1813,7 @@
         if (!g.list || !g.container) return;
 
         const jumlah = item.totalKejadian || item.totalAlpaBeruntun || 0;
+
         let card = document.createElement('div');
         card.className = "bg-black/30 border " + g.border + " rounded-2xl p-3 text-xs";
         let safeName = (item.namaSiswa || "").replace(/'/g, "\\'");
@@ -1820,7 +1833,9 @@
     }
 
     function dismissBKAlert(idSiswa, namaSiswa, jenisAlert) {
-      if (!isRemoteApiConfigured()) return;
+      if (!isRemoteApiConfigured()) {
+        return showToast("Endpoint Belum Terpasang", "Isi GAS_API_URL terlebih dahulu.", "error");
+      }
       showLoader();
       callServerApi("dismissAlert", {
         idSiswa: idSiswa,
@@ -1949,19 +1964,11 @@
     function submitEditFollowupNotes() {
       const id = document.getElementById('edit-followup-id').value;
       const notes = document.getElementById('edit-followup-catatan-text').value;
-      if (!isRemoteApiConfigured()) {
-        const idx = state.bkFollowups.findIndex(function(f) { return String(f.idPenanganan) === String(id); });
-        if (idx !== -1) state.bkFollowups[idx].catatan = notes;
-        closeEditFollowupModal();
-        renderBKFollowupHistoryTable(null);
-        return showToast("Berhasil", "Catatan diperbarui (Simulasi Lokal).");
-      }
       showLoader();
       callServerApi("updateBKFollowupNotes", { idPenanganan: id, newNotes: notes })
         .then(function(res) {
           hideLoader();
           if (res && res.status === "success") {
-            // Optimistic UI: langsung perbarui DOM sebelum sinkron latar belakang
             const idx = state.bkFollowups.findIndex(function(f) { return String(f.idPenanganan) === String(id); });
             if (idx !== -1) state.bkFollowups[idx].catatan = notes;
             renderBKFollowupHistoryTable(null);
@@ -1979,17 +1986,10 @@
     }
 
     function markFollowupDone(id) {
-      if (!isRemoteApiConfigured()) {
-        const idx = state.bkFollowups.findIndex(function(f) { return String(f.idPenanganan) === String(id); });
-        if (idx !== -1) state.bkFollowups[idx].status = "Sudah Ditangani";
-        renderBKFollowupHistoryTable(null);
-        return showToast("Berhasil", "Status penanganan BK diselesaikan (Simulasi Lokal).");
-      }
       showLoader();
       callServerApi("updateBKFollowupStatus", { idPenanganan: id, newStatus: "Sudah Ditangani" })
         .then(function() {
           hideLoader();
-          // Optimistic UI
           const idx = state.bkFollowups.findIndex(function(f) { return String(f.idPenanganan) === String(id); });
           if (idx !== -1) state.bkFollowups[idx].status = "Sudah Ditangani";
           renderBKFollowupHistoryTable(null);
@@ -2014,30 +2014,25 @@
       const uiKelas = document.getElementById('input-absensi-kelas').value;
       const selectedDate = document.getElementById('input-absensi-date').value;
 
-      showLoader();
-      if (isRemoteApiConfigured()) {
-        callServerApi("getSiswaByClass", { jenjang: uiJenjang, kelas: uiKelas, date: selectedDate })
-          .then(function(res) {
-            hideLoader();
-            if (res.status === "success") {
-              state.attendanceList = res.data;
-              renderInputSiswaTable();
-            } else {
-              showToast("Gagal", res.message, "error");
-            }
-          })
-          .catch(function(err) {
-            hideLoader();
-            showToast("Gagal", err.message, "error");
-          });
-      } else {
-        hideLoader();
-        const targetClass = uiJenjang + "-" + uiKelas;
-        state.attendanceList = state.allSiswaList
-          .filter(function(s) { return s.kelas === targetClass; })
-          .map(function(s) { return Object.assign({}, s, { status: "Hadir", keterangan: "" }); });
-        renderInputSiswaTable();
+      if (!isRemoteApiConfigured()) {
+        return showToast("Endpoint Belum Terpasang", "Isi GAS_API_URL di index.html terlebih dahulu.", "error");
       }
+
+      showLoader();
+      callServerApi("getSiswaByClass", { jenjang: uiJenjang, kelas: uiKelas, date: selectedDate })
+        .then(function(res) {
+          hideLoader();
+          if (res.status === "success") {
+            state.attendanceList = res.data;
+            renderInputSiswaTable();
+          } else {
+            showToast("Gagal", res.message, "error");
+          }
+        })
+        .catch(function(err) {
+          hideLoader();
+          showToast("Gagal", err.message, "error");
+        });
     }
 
     function renderInputSiswaTable() {
@@ -2087,8 +2082,8 @@
     function submitAttendance() {
       const selectedDate = document.getElementById('input-absensi-date').value;
       if (!selectedDate) return showToast("Peringatan", "Pilih tanggal presensi terlebih dahulu.", "error");
-      if (!isRemoteApiConfigured()) {
-        return showToast("Simulasi Lokal", "Absensi tersimpan di sesi lokal. Atur API Endpoint untuk menyimpan ke Google Sheets.");
+      if (!state.attendanceList || state.attendanceList.length === 0) {
+        return showToast("Peringatan", "Tidak ada daftar siswa untuk disimpan.", "error");
       }
 
       showLoader();
@@ -2100,7 +2095,7 @@
         .then(function(res) {
           hideLoader();
           if (res.status === "success") {
-            showToast("Berhasil", "Absensi berhasil disimpan secara batch.");
+            showToast("Berhasil", "Absensi berhasil disimpan ke Spreadsheet.");
             loadDashboardData();
           } else {
             showToast("Gagal", res.message, "error");
@@ -2176,30 +2171,11 @@
         tanggal: tgl
       };
 
-      if (!isRemoteApiConfigured()) {
-        state.bkFollowups.unshift({
-          idPenanganan: "PEN-" + String(state.bkFollowups.length + 1).padStart(4, '0'),
-          idSiswa: idS,
-          namaSiswa: namaS || "Siswa",
-          kelas: kelasS || "-",
-          jenisMasalah: mas,
-          catatan: tind,
-          resolvedBy: pel,
-          tanggal: tgl,
-          status: st
-        });
-        renderBKFollowupHistoryTable(null);
-        document.getElementById('penanganan-form').reset();
-        document.getElementById('penanganan-date').value = new Date().toISOString().substring(0, 10);
-        return showToast("Simulasi Lokal", "Penanganan BK ditambahkan ke riwayat lokal.");
-      }
-
       showLoader();
       callServerApi("saveBKFollowup", { followupData: payload })
         .then(function(res) {
           hideLoader();
           if (res.status === "success") {
-            // Optimistic UI: langsung tambahkan item baru ke state riwayat
             state.bkFollowups.unshift({
               idPenanganan: res.idPenanganan || ("PEN-" + String(state.bkFollowups.length + 1).padStart(4, '0')),
               idSiswa: idS,
@@ -2228,41 +2204,32 @@
     }
 
     function loadRecapData() {
+      if (!isRemoteApiConfigured()) {
+        return showToast("Endpoint Belum Terpasang", "Isi GAS_API_URL di index.html terlebih dahulu.", "error");
+      }
       const classVal = document.getElementById('filter-recap-class').value;
       showLoader();
-      if (isRemoteApiConfigured()) {
-        callServerApi("getAttendanceRecap", {
-          role: state.currentUser.role,
-          jenjang: state.currentUser.jenjangAkses,
-          kelas: state.currentUser.kelasAkses,
-          filterClass: classVal
+      callServerApi("getAttendanceRecap", {
+        role: state.currentUser.role,
+        jenjang: state.currentUser.jenjangAkses,
+        kelas: state.currentUser.kelasAkses,
+        filterClass: classVal
+      })
+        .then(function(res) {
+          hideLoader();
+          if (res.status === "success") {
+            state.recapData = res.data;
+            state.selectedRecapStudentIds.clear();
+            updateRecapSelectedBadge();
+            renderRecapTable(res.data);
+          } else {
+            showToast("Gagal", res.message, "error");
+          }
         })
-          .then(function(res) {
-            hideLoader();
-            if (res.status === "success") {
-              state.recapData = res.data;
-              state.selectedRecapStudentIds.clear();
-              updateRecapSelectedBadge();
-              renderRecapTable(res.data);
-            } else {
-              showToast("Gagal", res.message, "error");
-            }
-          })
-          .catch(function(err) {
-            hideLoader();
-            showToast("Gagal", err.message, "error");
-          });
-      } else {
-        hideLoader();
-        state.recapData = [
-          { idSiswa: "SIS-0001", nis: "7117", namaSiswa: "Dewa Komang Bagus Alit Yasa", kelas: "X-1", hadir: 20, sakit: 1, izin: 1, alpa: 0, totalAbsen: 2, persentaseKehadiran: 90.9 },
-          { idSiswa: "SIS-0002", nis: "6983", namaSiswa: "Gede Agus Arya Wicaksana", kelas: "X-1", hadir: 18, sakit: 2, izin: 0, alpa: 2, totalAbsen: 4, persentaseKehadiran: 81.8 },
-          { idSiswa: "SIS-0003", nis: "7052", namaSiswa: "Gede Alfin Radhitya Suryanaya", kelas: "X-1", hadir: 15, sakit: 0, izin: 3, alpa: 4, totalAbsen: 7, persentaseKehadiran: 68.2 }
-        ];
-        state.selectedRecapStudentIds.clear();
-        updateRecapSelectedBadge();
-        renderRecapTable(state.recapData);
-      }
+        .catch(function(err) {
+          hideLoader();
+          showToast("Gagal", err.message, "error");
+        });
     }
 
     function renderRecapTable(data) {
@@ -2594,6 +2561,9 @@
     }
 
     function buildMatrixPreview() {
+      if (!isRemoteApiConfigured()) {
+        return showToast("Endpoint Belum Terpasang", "Isi GAS_API_URL di index.html terlebih dahulu.", "error");
+      }
       const mode = document.getElementById('matrix-mode-select').value;
       const month = document.getElementById('matrix-month').value;
       const year = document.getElementById('matrix-year').value;
@@ -2613,58 +2583,36 @@
         filterVal = "ALL";
       }
       showLoader();
-      if (isRemoteApiConfigured()) {
-        callServerApi("getMonthlyMatrixData", {
-          month: month,
-          year: year,
-          filterType: filterType,
-          filterVal: filterVal
-        })
-          .then(function(res) {
-            hideLoader();
-            if (res.status === "success") {
-              state.lastMatrixResponse = res;
-              if (mode === "ALERT") {
-                const days = new Date(year, month, 0).getDate();
-                res.siswaList = res.siswaList.filter(function(s) {
-                  let alpaCount = 0;
-                  for (let d = 1; d <= days; d++) {
-                    const dtStr = year + "-" + String(month).padStart(2, '0') + "-" + String(d).padStart(2, '0');
-                    if (res.absensiMap[s.idSiswa + "-" + dtStr] === "A") alpaCount++;
-                  }
-                  return alpaCount >= 3;
-                });
-              }
-              renderMatrixTable(res, month, year);
-            } else {
-              showToast("Gagal", res.message, "error");
-            }
-          })
-          .catch(function(err) {
-            hideLoader();
-            showToast("Gagal", err.message, "error");
-          });
-      } else {
-        setTimeout(function() {
+      callServerApi("getMonthlyMatrixData", {
+        month: month,
+        year: year,
+        filterType: filterType,
+        filterVal: filterVal
+      })
+        .then(function(res) {
           hideLoader();
-          const mockRes = {
-            siswaList: [
-              { idSiswa: "SIS-0001", nama: "Desak Putu Sri Maha Dewi", kelas: "XII-8", nis: "7427", lp: "P" },
-              { idSiswa: "SIS-0002", nama: "Gede Aan Prayogi Mardiawan", kelas: "XII-8", nis: "7428", lp: "L" },
-              { idSiswa: "SIS-0003", nama: "Gede Dita Pratama", kelas: "XII-8", nis: "7392", lp: "L" }
-            ],
-            absensiMap: {
-              "SIS-0001-2026-08-10": "I",
-              "SIS-0001-2026-08-26": "A",
-              "SIS-0002-2026-08-10": "I",
-              "SIS-0003-2026-08-10": "S",
-              "SIS-0003-2026-08-11": "I"
+          if (res.status === "success") {
+            state.lastMatrixResponse = res;
+            if (mode === "ALERT") {
+              const days = new Date(year, month, 0).getDate();
+              res.siswaList = res.siswaList.filter(function(s) {
+                let alpaCount = 0;
+                for (let d = 1; d <= days; d++) {
+                  const dtStr = year + "-" + String(month).padStart(2, '0') + "-" + String(d).padStart(2, '0');
+                  if (res.absensiMap[s.idSiswa + "-" + dtStr] === "A") alpaCount++;
+                }
+                return alpaCount >= 3;
+              });
             }
-          };
-          state.lastMatrixResponse = mockRes;
-          renderMatrixTable(mockRes, month, year);
-        }, 250);
-      }
+            renderMatrixTable(res, month, year);
+          } else {
+            showToast("Gagal", res.message, "error");
+          }
+        })
+        .catch(function(err) {
+          hideLoader();
+          showToast("Gagal", err.message, "error");
+        });
     }
 
     function renderMatrixTable(res, month, year) {
@@ -2936,6 +2884,9 @@
     }
 
     function loadPeriodicIndividualMatrix() {
+      if (!isRemoteApiConfigured()) {
+        return showToast("Endpoint Belum Terpasang", "Isi GAS_API_URL di index.html terlebih dahulu.", "error");
+      }
       const idSiswa = document.getElementById('periodic-student-selected-id').value;
       const periodType = document.getElementById('periodic-period-type').value;
       const baseYear = document.getElementById('periodic-year').value;
@@ -2945,74 +2896,24 @@
       }
 
       showLoader();
-      if (isRemoteApiConfigured()) {
-        callServerApi("getIndividualPeriodicMatrix", {
-          idSiswa: idSiswa,
-          periodType: periodType,
-          baseYear: baseYear
-        })
-          .then(function(res) {
-            hideLoader();
-            if (res.status === "success") {
-              state.lastPeriodicMatrixResponse = res;
-              renderPeriodicMatrixPreview(res);
-            } else {
-              showToast("Gagal", res.message, "error");
-            }
-          })
-          .catch(function(err) {
-            hideLoader();
-            showToast("Gagal", err.message, "error");
-          });
-      } else {
-        setTimeout(function() {
+      callServerApi("getIndividualPeriodicMatrix", {
+        idSiswa: idSiswa,
+        periodType: periodType,
+        baseYear: baseYear
+      })
+        .then(function(res) {
           hideLoader();
-          const dayNames = ["Min", "Sen", "Sel", "Rab", "Kam", "Jum", "Sab"];
-          const mockPeriodic = {
-            student: { idSiswa: idSiswa, nama: "Dewa Komang Bagus Alit Yasa", kelas: "X-1", nis: "7117", lp: "L" },
-            periodType: periodType,
-            baseYear: parseInt(baseYear, 10),
-            academicYearLabel: baseYear + "/" + (parseInt(baseYear, 10) + 1),
-            months: [
-              {
-                month: 7, year: parseInt(baseYear, 10), label: "Juli " + baseYear, daysInMonth: 31,
-                days: Array.from({ length: 31 }, function(_, i) {
-                  const dObj = new Date(baseYear, 6, i + 1);
-                  const dow = dObj.getDay();
-                  return {
-                    dayNumber: i + 1,
-                    dayName: dayNames[dow],
-                    isSunday: (dow === 0),
-                    isSaturday: (dow === 6),
-                    isWeekend: (dow === 0 || dow === 6),
-                    code: (i === 4 ? "S" : (i === 12 ? "I" : (i === 21 ? "A" : "H")))
-                  };
-                }),
-                summary: { hadir: 28, sakit: 1, izin: 1, alpa: 1, totalAbsen: 3, persentaseKehadiran: 90.3 }
-              },
-              {
-                month: 8, year: parseInt(baseYear, 10), label: "Agustus " + baseYear, daysInMonth: 31,
-                days: Array.from({ length: 31 }, function(_, i) {
-                  const dObj = new Date(baseYear, 7, i + 1);
-                  const dow = dObj.getDay();
-                  return {
-                    dayNumber: i + 1,
-                    dayName: dayNames[dow],
-                    isSunday: (dow === 0),
-                    isSaturday: (dow === 6),
-                    isWeekend: (dow === 0 || dow === 6),
-                    code: (i === 15 ? "S" : "H")
-                  };
-                }),
-                summary: { hadir: 30, sakit: 1, izin: 0, alpa: 0, totalAbsen: 1, persentaseKehadiran: 96.8 }
-              }
-            ],
-            grandSummary: { hadir: 58, sakit: 2, izin: 1, alpa: 1, totalAbsen: 4, persentaseKehadiran: 93.5 }
-          };
-          state.lastPeriodicMatrixResponse = mockPeriodic;
-          renderPeriodicMatrixPreview(mockPeriodic);
-        }, 250);
-      }
+          if (res.status === "success") {
+            state.lastPeriodicMatrixResponse = res;
+            renderPeriodicMatrixPreview(res);
+          } else {
+            showToast("Gagal", res.message, "error");
+          }
+        })
+        .catch(function(err) {
+          hideLoader();
+          showToast("Gagal", err.message, "error");
+        });
     }
 
     function renderPeriodicMatrixPreview(res) {
