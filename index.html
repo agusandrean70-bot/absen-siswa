@@ -1595,6 +1595,36 @@
           showToast("Koneksi Gagal", err.message || "Gagal menghubungi API.", "error");
         });
     }
+
+    function enterAsGuest() {
+      state.currentUser = { username: "Tamu", role: "Tamu", jenjangAkses: "ALL", kelasAkses: "ALL" };
+      applyLoggedInState();
+    }
+
+    function handleLogout() {
+      triggerGlobalSync();
+    }
+
+    function applyLoggedInState() {
+      document.getElementById('login-section').classList.add('hidden');
+      document.getElementById('app-workspace').classList.remove('hidden');
+      document.getElementById('user-display-name').textContent = state.currentUser.username.toUpperCase();
+      document.getElementById('user-display-role').textContent = state.currentUser.role;
+      document.getElementById('user-display').classList.remove('hidden');
+
+      const selFilterRecap = document.getElementById('filter-recap-class');
+      const selFilterMatrix = document.getElementById('matrix-class-filter');
+      selFilterRecap.innerHTML = "<option value='ALL'>Semua Kelas</option>";
+      selFilterMatrix.innerHTML = "<option value='ALL'>Semua Kelas</option>";
+
+      classesList.forEach(function(c) {
+        selFilterRecap.innerHTML += '<option value="' + c.dbValue + '">' + c.uiJenjang + ' - ' + c.uiKelas + '</option>';
+        selFilterMatrix.innerHTML += '<option value="' + c.dbValue + '">' + c.uiJenjang + ' - ' + c.uiKelas + '</option>';
+      });
+      loadAllSiswaList();
+      loadDashboardData();
+    }
+
     function loadAllSiswaList() {
       if (!isRemoteApiConfigured()) return;
       callServerApi("getAllSiswa", {})
@@ -1604,104 +1634,55 @@
         .catch(function() {});
     }
 
-    function getFilteredBKFollowups() {
-      const data = Array.isArray(state.bkFollowups) ? state.bkFollowups.slice() : [];
-      const input = document.getElementById('bk-history-search');
-      const q = ((input && input.value) || '').toLowerCase().trim();
-      data.sort(function(a, b) { return String(b.tanggal || '').localeCompare(String(a.tanggal || '')); });
-      if (!q) return data;
-      return data.filter(function(it) {
-        return [it.namaSiswa, it.kelas, it.jenisMasalah, it.status, it.resolvedBy, it.catatan]
-          .join(' ').toLowerCase().includes(q);
+    function switchTab(tabId) {
+      state.currentTab = tabId;
+      const tabs = ['dashboard', 'input', 'penanganan', 'recap', 'history'];
+      const navMap = {
+        dashboard: 'nav-dash',
+        input: 'nav-input',
+        penanganan: 'nav-penanganan',
+        recap: 'nav-recap',
+        history: 'nav-history'
+      };
+
+      tabs.forEach(function(t) {
+        const tabEl = document.getElementById('tab-' + t);
+        if (tabEl) tabEl.classList.toggle('hidden', t !== tabId);
+
+        const btnId = navMap[t];
+        const btnEl = document.getElementById(btnId);
+        if (btnEl) {
+          btnEl.classList.toggle('active', t === tabId);
+          btnEl.setAttribute('aria-current', t === tabId ? 'page' : 'false');
+        }
       });
+      if (tabId === 'input') initializeInputTab();
+      else if (tabId === 'penanganan') document.getElementById('penanganan-date').value = new Date().toISOString().substring(0, 10);
+      else if (tabId === 'recap') loadRecapData();
+      else if (tabId === 'history') buildMatrixPreview();
+      if (window.matchMedia('(max-width: 1023.98px)').matches) closeSidebar();
     }
 
-    function renderBKFollowupHistoryTable(data) {
-      if (data) state.bkFollowups = data;
-      const list = document.getElementById('bk-followup-history-list');
-      const moreWrap = document.getElementById('bk-followup-more-wrap');
-      const all = getFilteredBKFollowups();
-      list.innerHTML = '';
-      if (all.length === 0) {
-        list.innerHTML = '<div class="text-center py-4 text-white/40 text-xs">Belum ada riwayat penanganan kesiswaan.</div>';
-        moreWrap.classList.add('hidden');
-        return;
-      }
-      all.forEach(function(item) {
-        const done = item.status === 'Sudah Ditangani';
-        const id = escapeHtml(item.idPenanganan);
-        const note = (item.catatan || '').toString().trim();
-        const longNote = note.length > 90 || note.indexOf('\n') !== -1;
-        const card = document.createElement('div');
-        card.className = 'rounded-2xl bg-white/[0.03] border border-white/5 p-3 text-xs text-white/80';
-        card.innerHTML =
-          '<div class="flex items-start justify-between gap-2">' +
-            '<div class="min-w-0">' +
-              '<div class="font-bold text-white text-sm break-words">' + escapeHtml(item.namaSiswa) + '</div>' +
-              '<div class="text-white/50 mt-0.5">' + escapeHtml(item.kelas) + ' &bull; ' + escapeHtml(item.tanggal || '-') + '</div>' +
-            '</div>' +
-            '<div class="flex items-center gap-1.5 shrink-0">' +
-              '<button type="button" data-act="edit" data-id="' + id + '" class="bk-action-btn px-2.5 py-1.5 bg-yellow-500/20 text-yellow-400 rounded-lg" title="Edit Catatan" aria-label="Edit Catatan"><i class="fa-solid fa-pen pointer-events-none"></i></button>' +
-              (done ? '' : '<button type="button" data-act="done" data-id="' + id + '" class="bk-action-btn px-2.5 py-1.5 bg-emerald-500/20 text-emerald-400 rounded-lg" title="Tandai Selesai" aria-label="Tandai Selesai"><i class="fa-solid fa-check pointer-events-none"></i></button>') +
-            '</div>' +
-          '</div>' +
-          '<div class="flex flex-wrap items-center gap-1.5 mt-2">' +
-            '<span class="px-2 py-0.5 rounded text-[10px] ' + (done ? 'bg-emerald-500/20 text-emerald-400' : 'bg-yellow-500/20 text-yellow-400') + '">' + escapeHtml(item.status || '-') + '</span>' +
-            '<span class="text-red-400 break-words">' + escapeHtml(item.jenisMasalah || '-') + '</span>' +
-            '<span class="text-white/40">&bull; ' + escapeHtml(item.resolvedBy || '-') + '</span>' +
-          '</div>' +
-          '<div class="mt-2 text-white/60">' +
-            '<div class="bk-note-clamp">' + (note ? escapeHtml(note) : '-') + '</div>' +
-            (longNote ? '<button type="button" data-act="toggle" class="text-[#00ff88] text-[11px] font-bold mt-1">Selengkapnya</button>' : '') +
-          '</div>';
-        list.appendChild(card);
-      });
-
-      moreWrap.classList.add('hidden');
+    function toggleSidebar() {
+      document.body.classList.toggle('sidebar-open');
+      const toggle = document.querySelector('.mobile-menu-toggle');
+      if (toggle) toggle.setAttribute('aria-expanded', document.body.classList.contains('sidebar-open') ? 'true' : 'false');
     }
 
-    document.addEventListener('click', function (ev) {
-      const btn = ev.target.closest('#bk-followup-history-list [data-act]');
-      if (!btn) return;
-      const act = btn.getAttribute('data-act');
-      if (act === 'toggle') {
-        const clamp = btn.parentElement.querySelector('.bk-note-clamp');
-        const open = clamp.classList.toggle('expanded');
-        btn.textContent = open ? 'Ciutkan' : 'Selengkapnya';
-        return;
-      }
-      const id = btn.getAttribute('data-id');
-      if (act === 'edit') openEditFollowupModal(id);
-      else if (act === 'done') markFollowupDone(id);
-    });
-
-    function filterBKHistory() {
-      renderBKFollowupHistoryTable(null);
+    function closeSidebar() {
+      document.body.classList.remove('sidebar-open');
+      const toggle = document.querySelector('.mobile-menu-toggle');
+      if (toggle) toggle.setAttribute('aria-expanded', 'false');
     }
 
-    function openEditFollowupModal(id) {
-      const item = (state.bkFollowups || []).find(function(f) { return String(f.idPenanganan) === String(id); });
-      if (!item) { showToast("Gagal", "Data penanganan tidak ditemukan. Muat ulang dashboard.", "error"); return; }
-      document.getElementById('edit-followup-id').value = item.idPenanganan;
-      document.getElementById('edit-followup-nama').value = item.namaSiswa || '';
-      document.getElementById('edit-followup-catatan-text').value = item.catatan || '';
-      document.getElementById('edit-followup-modal').classList.remove('hidden');
-      document.body.style.overflow = 'hidden';
-      autoGrowEditNote();
+    let _lastViewportW = window.innerWidth;
+    function syncResponsiveSidebar() {
+      if (window.innerWidth !== _lastViewportW) { _lastViewportW = window.innerWidth; closeSidebar(); }
     }
+    window.addEventListener('resize', syncResponsiveSidebar);
+    window.addEventListener('orientationchange', syncResponsiveSidebar);
+    window.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeSidebar(); });
 
-    function autoGrowEditNote() {
-      const ta = document.getElementById('edit-followup-catatan-text');
-      ta.style.height = 'auto';
-      ta.style.height = ta.scrollHeight + 2 + 'px';
-    }
-
-    function closeEditFollowupModal() {
-      document.getElementById('edit-followup-modal').classList.add('hidden');
-      document.body.style.overflow = '';
-    }
-
-    function submitEditFollowupNotes() {
     function loadDashboardData() {
       if (!isRemoteApiConfigured()) {
         hideLoader();
